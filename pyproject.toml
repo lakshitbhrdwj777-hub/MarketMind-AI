@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "marketmind-ai"
+version = "1.0.0"
+description = "MarketMind AI – Market Intelligence and Product Gap Discovery Platform"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["backend"]
+addopts = "-v --strict-markers --tb=short"
+markers = [
+    "backend: FastAPI backend API tests",
+    "database: Database CRUD, constraint, and transaction tests",
+    "analytics: Pandas/NumPy deterministic analytics tests",
+    "agents: Five specialized AI agent and orchestrator tests",
+    "security: Security, auth, validation, and resilience tests",
+    "postgres: Tests requiring a live PostgreSQL TEST_DATABASE_URL",
+]

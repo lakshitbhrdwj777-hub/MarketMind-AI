@@ -1,0 +1,36 @@
+# Environment & secrets
+.env
+.env.local
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Playwright / Test artifacts
+test-results/
+playwright-report/
+blob-report/
+
+# Uploads / temp
+uploads/
+*.log
+.DS_Store
+Thumbs.db
