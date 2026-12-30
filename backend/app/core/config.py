@@ -11,6 +11,7 @@ def _load_dotenv_if_present() -> None:
     """Minimal .env loader so local Windows runs work without extra packages."""
     for candidate in (Path(".env"), Path(__file__).resolve().parents[3] / ".env"):
         if candidate.is_file():
+            file_values = {}
             for raw_line in candidate.read_text(encoding="utf-8").splitlines():
                 line = raw_line.strip()
                 if not line or line.startswith("#") or "=" not in line:
@@ -18,7 +19,10 @@ def _load_dotenv_if_present() -> None:
                 key, value = line.split("=", 1)
                 key = key.strip()
                 value = value.strip().strip('"').strip("'")
-                os.environ.setdefault(key, value)
+                file_values[key] = value
+            for key, value in file_values.items():
+                if not os.environ.get(key, "").strip():
+                    os.environ[key] = value
             break
 
 

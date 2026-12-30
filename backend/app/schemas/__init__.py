@@ -245,9 +245,31 @@ class AgentRunRequest(BaseModel):
     question: Optional[str] = Field(None, max_length=1000)
 
 
+class AdvisorMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=5000)
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Message content cannot be blank.")
+        return value
+
+
 class AdvisorChatRequest(BaseModel):
-    question: str = Field(..., min_length=3, max_length=1500)
+    question: str = Field(..., min_length=1, max_length=1500)
     category_id: Optional[int] = None
+    history: List[AdvisorMessage] = Field(default_factory=list, max_length=10)
+
+    @field_validator("question")
+    @classmethod
+    def validate_question(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Question cannot be blank.")
+        return value
 
 
 class AgentOutputOut(BaseModel):

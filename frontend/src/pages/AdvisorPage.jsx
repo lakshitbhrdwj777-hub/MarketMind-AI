@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Bot, Play, Send, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bot, Loader2, Play, Send, Sparkles } from 'lucide-react';
 import { api } from '../services/api';
 import { DataBadge } from '../components/DataBadge';
 import { useToast } from '../context/ToastContext';
@@ -18,37 +18,59 @@ export function AdvisorPage() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: 'Ask me about product gaps, competitor value, pricing outliers, or category trends. Every answer is grounded strictly in your database analytics.',
+      text: 'Ask about pricing intelligence, competitor analysis, product gaps, or business opportunities. I’ll distinguish general guidance from facts in the retrieved MarketMind data.',
       warnings: [],
+      welcome: true,
     },
   ]);
   const [sending, setSending] = useState(false);
   const [runningAgent, setRunningAgent] = useState('');
   const [agentResults, setAgentResults] = useState({});
+  const messageEndRef = useRef(null);
 
   useEffect(() => {
     api.getAgentStatus().then(setStatus).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    messageEndRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+  }, [messages]);
+
   const askQuestion = async (qText) => {
+    if (sending) return;
     const q = (qText ?? question).trim();
     if (!q) return;
+    const history = messages
+      .filter((message) => !message.welcome && !message.pending && !message.error)
+      .slice(-10)
+      .map(({ role, text }) => ({ role, content: text }));
     setQuestion('');
-    setMessages((prev) => [...prev, { role: 'user', text: q }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', text: q },
+      { role: 'assistant', text: 'Thinking...', pending: true },
+    ]);
     setSending(true);
     try {
-      const resp = await api.advisorChat(q);
-      setMessages((prev) => [
-        ...prev,
-        {
+      const resp = await api.advisorChat(q, history);
+      setMessages((prev) => {
+        const next = [...prev];
+        next[next.length - 1] = {
           role: 'assistant',
           text: resp.answer,
           points: resp.supporting_points || [],
           mode: resp.execution_mode,
           warnings: resp.data_warnings || [],
-        },
-      ]);
+        };
+        return next;
+      });
     } catch (err) {
+      const message = err.message || 'Advisor query failed. Please try again.';
+      setMessages((prev) => {
+        const next = [...prev];
+        next[next.length - 1] = { role: 'assistant', text: message, error: true };
+        return next;
+      });
       addToast(err.message || 'Advisor query failed.', 'error');
     } finally {
       setSending(false);
@@ -90,25 +112,31 @@ export function AdvisorPage() {
             <Bot className="w-5 h-5 text-indigo-600" />
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white">AI Market Advisor</h2>
-              <p className="text-xs text-slate-500">Grounded strictly in database metrics &amp; Python analytics</p>
+              <p className="text-xs text-slate-500">Gemini answers with verified data clearly distinguished from general guidance</p>
             </div>
           </div>
           {status && (
-            <DataBadge label={status.gemini_configured ? `Gemini Live (${status.gemini_model})` : 'Safe Demo Mode'} />
+            <DataBadge label={status.gemini_configured ? `Gemini Live (${status.gemini_model})` : 'Gemini unavailable'} />
           )}
         </div>
 
-        <div className="flex-1 p-5 space-y-4 overflow-y-auto max-h-[420px]">
+        <div className="flex-1 p-5 space-y-4 overflow-y-auto max-h-[420px]" aria-live="polite">
           {messages.map((m, idx) => (
             <div key={idx} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <div
                 className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${
                   m.role === 'user'
                     ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100'
+                    : m.error
+                      ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100'
                 }`}
+                role={m.error ? 'alert' : undefined}
               >
-                <p className="leading-relaxed whitespace-pre-line">{m.text}</p>
+                <p className="leading-relaxed whitespace-pre-line">
+                  {m.pending && <Loader2 className="inline w-4 h-4 mr-2 animate-spin" aria-hidden="true" />}
+                  {m.text}
+                </p>
                 {m.points?.length > 0 && (
                   <ul className="mt-2 space-y-1 text-xs opacity-90 list-disc pl-4">
                     {m.points.map((pt, i) => <li key={i}>{pt}</li>)}
@@ -122,6 +150,7 @@ export function AdvisorPage() {
               </div>
             </div>
           ))}
+          <div ref={messageEndRef} />
         </div>
 
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
@@ -131,7 +160,8 @@ export function AdvisorPage() {
                 key={s}
                 type="button"
                 onClick={() => askQuestion(s)}
-                className="text-xs px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-600 dark:text-slate-300 transition"
+                disabled={sending}
+                className="text-xs px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-600 dark:text-slate-300 transition disabled:opacity-50"
               >
                 {s}
               </button>
@@ -148,11 +178,14 @@ export function AdvisorPage() {
               aria-label="Ask AI Market Advisor"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
+              maxLength={1500}
+              disabled={sending}
               placeholder="Ask about trends, pricing, competitors, or product gaps..."
               className="input-field flex-1"
             />
             <button type="submit" disabled={sending} className="btn-primary px-4">
-              <Send className="w-4 h-4" /> Send
+              {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              {sending ? 'Thinking...' : 'Send'}
             </button>
           </form>
         </div>

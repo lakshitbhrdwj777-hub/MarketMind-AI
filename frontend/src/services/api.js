@@ -109,10 +109,10 @@ export const api = {
     request(`/agents/run/${agentKey}`, { method: 'POST', body: JSON.stringify(payload) }),
   runAllAgents: (payload = {}) =>
     request('/agents/run-all', { method: 'POST', body: JSON.stringify(payload) }),
-  advisorChat: (question, category_id = null) =>
+  advisorChat: (question, history = [], category_id = null) =>
     request('/agents/advisor/chat', {
       method: 'POST',
-      body: JSON.stringify({ question, category_id: category_id || null }),
+      body: JSON.stringify({ question, history, category_id: category_id || null }),
     }),
   getAgentHistory: () => request('/agents/history'),
 

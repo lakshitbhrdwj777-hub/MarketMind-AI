@@ -1,9 +1,10 @@
 """Five specialized AI agent endpoints & AI Market Advisor chat."""
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.agents.orchestrator import AgentOrchestrator
@@ -13,6 +14,7 @@ from app.core.database import get_db
 from app.models.entities import AIAgentOutput, User
 from app.schemas import AdvisorChatRequest, AgentOutputOut, AgentRunRequest
 from app.services.audit import log_activity
+from app.services.gemini_advisor import GeminiAdvisorError, GeminiAdvisorService
 
 router = APIRouter(prefix="/agents", tags=["AI Agents"])
 
@@ -83,19 +85,67 @@ def run_all_agents(
     return pipeline
 
 
+def _build_advisor_context(db: Session, category_id: Optional[int]) -> Dict[str, Any]:
+    products, observations, reviews = load_analytics_dataset(
+        db, category_id=category_id
+    )
+    return AgentOrchestrator().build_context(products, observations, reviews)
+
+
+def _log_advisor_request(db: Session, user_id: int, question_length: int) -> None:
+    log_activity(
+        db,
+        "advisor_query",
+        user_id,
+        "advisor",
+        None,
+        {"question_length": question_length, "execution_mode": "gemini_live"},
+    )
+    db.commit()
+
+
 @router.post("/advisor/chat")
-def advisor_chat(
+async def advisor_chat(
     payload: AdvisorChatRequest,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    products, observations, reviews = load_analytics_dataset(db, category_id=payload.category_id)
-    orchestrator = AgentOrchestrator()
-    context = orchestrator.build_context(products, observations, reviews)
-    response = orchestrator.answer_advisor_question(payload.question, context)
-    log_activity(db, "advisor_query", user.id, "advisor", None, {"question": payload.question[:120]})
-    db.commit()
-    return response
+    context = await run_in_threadpool(
+        _build_advisor_context, db, payload.category_id
+    )
+    history = [message.model_dump() for message in payload.history]
+    try:
+        answer = await GeminiAdvisorService().answer(
+            payload.question,
+            history,
+            context,
+        )
+    except GeminiAdvisorError as error:
+        raise HTTPException(
+            status_code=error.status_code,
+            detail=str(error),
+        ) from None
+
+    await run_in_threadpool(
+        _log_advisor_request,
+        db,
+        user.id,
+        len(payload.question),
+    )
+    warnings = []
+    demo_count = context.get("demo_product_count", 0)
+    if demo_count:
+        warnings.append("Retrieved analytics include demonstration records.")
+    if not context.get("pricing_summary", {}).get("total_products", 0):
+        warnings.append("No product analytics were available for this request.")
+
+    return {
+        "answer": answer,
+        "execution_mode": "gemini_live",
+        "supporting_points": [],
+        "supporting_metrics": context.get("pricing_summary", {}),
+        "data_warnings": warnings,
+    }
 
 
 @router.get("/history", response_model=List[AgentOutputOut])

@@ -1,8 +1,20 @@
 # Environment & secrets
 .env
-.env.local
+.env.*
 *.env
 !.env.example
+*service-account*.json
+*service_account*.json
+*serviceAccount*.json
+.pgpass
+pgpass.conf
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
 
 # Python
 __pycache__/
@@ -18,6 +30,15 @@ venv/
 *.db
 *.sqlite
 *.sqlite3
+*.dump
+*.bak
+*.backup
+backup/
+backups/
+local-backup/
+local-backups/
+local_backup/
+local_backups/
 
 # Node / Frontend
 node_modules/
